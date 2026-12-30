@@ -88,6 +88,11 @@ func main() {
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/" {
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"error": "endpoint no encontrado en el servidor API"}`)
+			return
+		}
 		fmt.Fprint(w, `{"mensaje": "Backend de Roveni en Go listo"}`)
 	})
 
@@ -120,6 +125,7 @@ func main() {
 	mux.HandleFunc("/public/events/seats", handlers.GetEventSeatsHandler(db))
 	mux.HandleFunc("/public/events/rsvp", handlers.RSVPHandler(db))
 	mux.HandleFunc("/public/events/rsvp-status", handlers.RSVPStatusHandler(db))
+	mux.HandleFunc("/public/events/validate-rp", handlers.PublicValidateRPHandler(db))
 
 	mux.HandleFunc("/public/checkout/hold-seats", handlers.HoldSeatsHandler(db))
 	mux.HandleFunc("/public/checkout/release-seats", handlers.ReleaseSeatsHandler(db))
@@ -141,6 +147,9 @@ func main() {
 	mux.HandleFunc("/organizers/events/resend-courtesy", handlers.ResendCourtesyTicketHandler(db, rdb))
 	mux.HandleFunc("/organizers/events/generate-group-tickets", handlers.GenerateGroupTicketsHandler(db, rdb))
 	mux.HandleFunc("/organizers/events/group-tickets-list", handlers.GetGroupTicketsListHandler(db, rdb))
+	mux.HandleFunc("/organizers/events/rps", handlers.EventRPsHandler(db, rdb))
+	mux.HandleFunc("/organizers/events/rps/settings", handlers.ToggleEventRPsSettingHandler(db, rdb))
+	mux.HandleFunc("/admin/currency-rates", handlers.AdminCurrencyRatesHandler(db, rdb))
 	mux.HandleFunc("/dashboard/overview", handlers.GetDashboardOverviewHandler(db, rdb))
 
 	mux.Handle("/uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir("./uploads"))))

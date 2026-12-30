@@ -48,6 +48,7 @@ type Event struct {
 	PrivateType          string        `json:"private_type"`
 	AccessCode           string        `json:"access_code,omitempty"`
 	TicketAdImageURL     string        `json:"ticket_ad_image_url"`
+	HasRPs               bool          `json:"has_rps"`
 	RequiresAccessCode   bool          `json:"requires_access_code,omitempty"`
 	AccessGranted        bool          `json:"access_granted,omitempty"`
 	CreatedAt            time.Time     `json:"created_at"`
@@ -193,6 +194,8 @@ func CreateEventHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 			privateType = "interactivo"
 		}
 		accessCode := strings.TrimSpace(r.FormValue("access_code"))
+		hasRPsStr := strings.TrimSpace(r.FormValue("has_rps"))
+		hasRPs := hasRPsStr == "true" || hasRPsStr == "1"
 
 		isAdmin := strings.EqualFold(strings.TrimSpace(role), "administrador")
 		var ticketAdImageURL string
@@ -270,10 +273,10 @@ func CreateEventHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 
 		var eventID int64
 		err = tx.QueryRow(`
-			INSERT INTO events (organizer_id, name, description, category, image_url, country, city, venue_address, event_date, doors_open_time, show_start_time, sale_start_date, sale_start_time, max_tickets_per_user, status, currency, spotify_url, apple_music_url, youtube_url, instagram_url, tiktok_url, service_fee_percentage, courtesy_quota, is_private, private_type, access_code, ticket_ad_image_url)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+			INSERT INTO events (organizer_id, name, description, category, image_url, country, city, venue_address, event_date, doors_open_time, show_start_time, sale_start_date, sale_start_time, max_tickets_per_user, status, currency, spotify_url, apple_music_url, youtube_url, instagram_url, tiktok_url, service_fee_percentage, courtesy_quota, is_private, private_type, access_code, ticket_ad_image_url, has_rps)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
 			RETURNING id
-		`, userID, name, description, category, imageURL, country, city, venueAddress, eventDate, doorsOpenTime, showStartTime, saleStartDate, saleStartTime, maxTickets, statusCreate, currencyCreate, spotifyURL, appleMusicURL, youtubeURL, instagramURL, tiktokURL, serviceFeePercentage, courtesyQuota, isPrivate, privateType, accessCode, ticketAdImageURL).Scan(&eventID)
+		`, userID, name, description, category, imageURL, country, city, venueAddress, eventDate, doorsOpenTime, showStartTime, saleStartDate, saleStartTime, maxTickets, statusCreate, currencyCreate, spotifyURL, appleMusicURL, youtubeURL, instagramURL, tiktokURL, serviceFeePercentage, courtesyQuota, isPrivate, privateType, accessCode, ticketAdImageURL, hasRPs).Scan(&eventID)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("failed to insert event: %v", err)})
 			return
@@ -328,14 +331,14 @@ func ListEventsHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 		if role == "administrador" {
 			// Admin sees all events (including paused/cancelled)
 			rows, err = db.Query(`
-				SELECT id, organizer_id, name, description, category, COALESCE(image_url, ''), country, city, venue_address, event_date, doors_open_time, show_start_time, sale_start_date, sale_start_time, max_tickets_per_user, COALESCE(status, 'Publicado'), COALESCE(currency, 'USD'), COALESCE(spotify_url, ''), COALESCE(apple_music_url, ''), COALESCE(youtube_url, ''), COALESCE(instagram_url, ''), COALESCE(tiktok_url, ''), COALESCE(service_fee_percentage, 20.00), COALESCE(courtesy_quota, 0), COALESCE(is_private, false), COALESCE(private_type, 'interactivo'), COALESCE(access_code, ''), COALESCE(ticket_ad_image_url, ''), created_at 
+				SELECT id, organizer_id, name, description, category, COALESCE(image_url, ''), country, city, venue_address, event_date, doors_open_time, show_start_time, sale_start_date, sale_start_time, max_tickets_per_user, COALESCE(status, 'Publicado'), COALESCE(currency, 'USD'), COALESCE(spotify_url, ''), COALESCE(apple_music_url, ''), COALESCE(youtube_url, ''), COALESCE(instagram_url, ''), COALESCE(tiktok_url, ''), COALESCE(service_fee_percentage, 20.00), COALESCE(courtesy_quota, 0), COALESCE(is_private, false), COALESCE(private_type, 'interactivo'), COALESCE(access_code, ''), COALESCE(ticket_ad_image_url, ''), COALESCE(has_rps, false), created_at 
 				FROM events 
 				ORDER BY created_at DESC
 			`)
 		} else if role == "staff_invitaciones" {
 			// Staff sees only events explicitly assigned to them
 			rows, err = db.Query(`
-				SELECT id, organizer_id, name, description, category, COALESCE(image_url, ''), country, city, venue_address, event_date, doors_open_time, show_start_time, sale_start_date, sale_start_time, max_tickets_per_user, COALESCE(status, 'Publicado'), COALESCE(currency, 'USD'), COALESCE(spotify_url, ''), COALESCE(apple_music_url, ''), COALESCE(youtube_url, ''), COALESCE(instagram_url, ''), COALESCE(tiktok_url, ''), COALESCE(service_fee_percentage, 20.00), COALESCE(courtesy_quota, 0), COALESCE(is_private, false), COALESCE(private_type, 'interactivo'), COALESCE(access_code, ''), COALESCE(ticket_ad_image_url, ''), created_at 
+				SELECT id, organizer_id, name, description, category, COALESCE(image_url, ''), country, city, venue_address, event_date, doors_open_time, show_start_time, sale_start_date, sale_start_time, max_tickets_per_user, COALESCE(status, 'Publicado'), COALESCE(currency, 'USD'), COALESCE(spotify_url, ''), COALESCE(apple_music_url, ''), COALESCE(youtube_url, ''), COALESCE(instagram_url, ''), COALESCE(tiktok_url, ''), COALESCE(service_fee_percentage, 20.00), COALESCE(courtesy_quota, 0), COALESCE(is_private, false), COALESCE(private_type, 'interactivo'), COALESCE(access_code, ''), COALESCE(ticket_ad_image_url, ''), COALESCE(has_rps, false), created_at 
 				FROM events 
 				WHERE id IN (SELECT event_id FROM user_assigned_events WHERE user_id = $1)
 				ORDER BY created_at DESC
@@ -343,7 +346,7 @@ func ListEventsHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 		} else {
 			// Organizer sees only their own events (including paused/cancelled)
 			rows, err = db.Query(`
-				SELECT id, organizer_id, name, description, category, COALESCE(image_url, ''), country, city, venue_address, event_date, doors_open_time, show_start_time, sale_start_date, sale_start_time, max_tickets_per_user, COALESCE(status, 'Publicado'), COALESCE(currency, 'USD'), COALESCE(spotify_url, ''), COALESCE(apple_music_url, ''), COALESCE(youtube_url, ''), COALESCE(instagram_url, ''), COALESCE(tiktok_url, ''), COALESCE(service_fee_percentage, 20.00), COALESCE(courtesy_quota, 0), COALESCE(is_private, false), COALESCE(private_type, 'interactivo'), COALESCE(access_code, ''), COALESCE(ticket_ad_image_url, ''), created_at 
+				SELECT id, organizer_id, name, description, category, COALESCE(image_url, ''), country, city, venue_address, event_date, doors_open_time, show_start_time, sale_start_date, sale_start_time, max_tickets_per_user, COALESCE(status, 'Publicado'), COALESCE(currency, 'USD'), COALESCE(spotify_url, ''), COALESCE(apple_music_url, ''), COALESCE(youtube_url, ''), COALESCE(instagram_url, ''), COALESCE(tiktok_url, ''), COALESCE(service_fee_percentage, 20.00), COALESCE(courtesy_quota, 0), COALESCE(is_private, false), COALESCE(private_type, 'interactivo'), COALESCE(access_code, ''), COALESCE(ticket_ad_image_url, ''), COALESCE(has_rps, false), created_at 
 				FROM events 
 				WHERE organizer_id = $1 
 				ORDER BY created_at DESC
@@ -364,7 +367,7 @@ func ListEventsHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 				&ev.EventDate, &ev.DoorsOpenTime, &ev.ShowStartTime, &ev.SaleStartDate, &ev.SaleStartTime, &ev.MaxTicketsPerUser,
 				&ev.Status, &ev.Currency,
 				&ev.SpotifyURL, &ev.AppleMusicURL, &ev.YouTubeURL, &ev.InstagramURL, &ev.TikTokURL, &ev.ServiceFeePercentage, &ev.CourtesyQuota,
-				&ev.IsPrivate, &ev.PrivateType, &ev.AccessCode, &ev.TicketAdImageURL, &ev.CreatedAt,
+				&ev.IsPrivate, &ev.PrivateType, &ev.AccessCode, &ev.TicketAdImageURL, &ev.HasRPs, &ev.CreatedAt,
 			)
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "scan event error"})
@@ -412,7 +415,7 @@ func GetEventDetailHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 		// Fetch event
 		var ev Event
 		err = db.QueryRow(`
-			SELECT id, organizer_id, name, description, category, COALESCE(image_url, ''), country, city, venue_address, event_date, doors_open_time, show_start_time, sale_start_date, sale_start_time, max_tickets_per_user, COALESCE(status, 'Publicado'), COALESCE(currency, 'USD'), COALESCE(spotify_url, ''), COALESCE(apple_music_url, ''), COALESCE(youtube_url, ''), COALESCE(instagram_url, ''), COALESCE(tiktok_url, ''), COALESCE(service_fee_percentage, 20.00), COALESCE(courtesy_quota, 0), COALESCE(is_private, false), COALESCE(private_type, 'interactivo'), COALESCE(access_code, ''), COALESCE(ticket_ad_image_url, ''), created_at 
+			SELECT id, organizer_id, name, description, category, COALESCE(image_url, ''), country, city, venue_address, event_date, doors_open_time, show_start_time, sale_start_date, sale_start_time, max_tickets_per_user, COALESCE(status, 'Publicado'), COALESCE(currency, 'USD'), COALESCE(spotify_url, ''), COALESCE(apple_music_url, ''), COALESCE(youtube_url, ''), COALESCE(instagram_url, ''), COALESCE(tiktok_url, ''), COALESCE(service_fee_percentage, 20.00), COALESCE(courtesy_quota, 0), COALESCE(is_private, false), COALESCE(private_type, 'interactivo'), COALESCE(access_code, ''), COALESCE(ticket_ad_image_url, ''), COALESCE(has_rps, false), created_at 
 			FROM events 
 			WHERE id = $1
 		`, eventID).Scan(
@@ -420,7 +423,7 @@ func GetEventDetailHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 			&ev.EventDate, &ev.DoorsOpenTime, &ev.ShowStartTime, &ev.SaleStartDate, &ev.SaleStartTime, &ev.MaxTicketsPerUser,
 			&ev.Status, &ev.Currency,
 			&ev.SpotifyURL, &ev.AppleMusicURL, &ev.YouTubeURL, &ev.InstagramURL, &ev.TikTokURL, &ev.ServiceFeePercentage, &ev.CourtesyQuota,
-			&ev.IsPrivate, &ev.PrivateType, &ev.AccessCode, &ev.TicketAdImageURL, &ev.CreatedAt,
+			&ev.IsPrivate, &ev.PrivateType, &ev.AccessCode, &ev.TicketAdImageURL, &ev.HasRPs, &ev.CreatedAt,
 		)
 		if err != nil {
 			if err == sql.ErrNoRows {
@@ -506,7 +509,7 @@ func PublicListEventsHandler(db *sql.DB) http.HandlerFunc {
 
 		// Main query
 		selectQuery := fmt.Sprintf(`
-			SELECT id, organizer_id, name, description, category, COALESCE(image_url, ''), country, city, venue_address, event_date, doors_open_time, show_start_time, sale_start_date, sale_start_time, max_tickets_per_user, COALESCE(status, 'Publicado'), COALESCE(currency, 'USD'), COALESCE(spotify_url, ''), COALESCE(apple_music_url, ''), COALESCE(youtube_url, ''), COALESCE(instagram_url, ''), COALESCE(tiktok_url, ''), COALESCE(service_fee_percentage, 20.00), COALESCE(courtesy_quota, 0), created_at 
+			SELECT id, organizer_id, name, description, category, COALESCE(image_url, ''), country, city, venue_address, event_date, doors_open_time, show_start_time, sale_start_date, sale_start_time, max_tickets_per_user, COALESCE(status, 'Publicado'), COALESCE(currency, 'USD'), COALESCE(spotify_url, ''), COALESCE(apple_music_url, ''), COALESCE(youtube_url, ''), COALESCE(instagram_url, ''), COALESCE(tiktok_url, ''), COALESCE(service_fee_percentage, 20.00), COALESCE(courtesy_quota, 0), COALESCE(has_rps, false), created_at 
 			FROM events 
 			%s 
 			ORDER BY event_date ASC
@@ -532,7 +535,7 @@ func PublicListEventsHandler(db *sql.DB) http.HandlerFunc {
 				&ev.ID, &ev.OrganizerID, &ev.Name, &ev.Description, &ev.Category, &ev.ImageURL, &ev.Country, &ev.City, &ev.VenueAddress,
 				&ev.EventDate, &ev.DoorsOpenTime, &ev.ShowStartTime, &ev.SaleStartDate, &ev.SaleStartTime, &ev.MaxTicketsPerUser,
 				&ev.Status, &ev.Currency,
-				&ev.SpotifyURL, &ev.AppleMusicURL, &ev.YouTubeURL, &ev.InstagramURL, &ev.TikTokURL, &ev.ServiceFeePercentage, &ev.CourtesyQuota, &ev.CreatedAt,
+				&ev.SpotifyURL, &ev.AppleMusicURL, &ev.YouTubeURL, &ev.InstagramURL, &ev.TikTokURL, &ev.ServiceFeePercentage, &ev.CourtesyQuota, &ev.HasRPs, &ev.CreatedAt,
 			)
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "scan event error"})
@@ -591,7 +594,7 @@ func PublicEventDetailHandler(db *sql.DB) http.HandlerFunc {
 
 		var ev Event
 		err = db.QueryRow(`
-			SELECT id, organizer_id, name, description, category, COALESCE(image_url, ''), country, city, venue_address, event_date, doors_open_time, show_start_time, sale_start_date, sale_start_time, max_tickets_per_user, COALESCE(status, 'Publicado'), COALESCE(currency, 'USD'), COALESCE(spotify_url, ''), COALESCE(apple_music_url, ''), COALESCE(youtube_url, ''), COALESCE(instagram_url, ''), COALESCE(tiktok_url, ''), COALESCE(service_fee_percentage, 20.00), COALESCE(courtesy_quota, 0), COALESCE(is_private, false), COALESCE(private_type, 'interactivo'), COALESCE(access_code, ''), COALESCE(ticket_ad_image_url, ''), created_at 
+			SELECT id, organizer_id, name, description, category, COALESCE(image_url, ''), country, city, venue_address, event_date, doors_open_time, show_start_time, sale_start_date, sale_start_time, max_tickets_per_user, COALESCE(status, 'Publicado'), COALESCE(currency, 'USD'), COALESCE(spotify_url, ''), COALESCE(apple_music_url, ''), COALESCE(youtube_url, ''), COALESCE(instagram_url, ''), COALESCE(tiktok_url, ''), COALESCE(service_fee_percentage, 20.00), COALESCE(courtesy_quota, 0), COALESCE(is_private, false), COALESCE(private_type, 'interactivo'), COALESCE(access_code, ''), COALESCE(ticket_ad_image_url, ''), COALESCE(has_rps, false), created_at 
 			FROM events 
 			WHERE id = $1
 		`, eventID).Scan(
@@ -599,7 +602,7 @@ func PublicEventDetailHandler(db *sql.DB) http.HandlerFunc {
 			&ev.EventDate, &ev.DoorsOpenTime, &ev.ShowStartTime, &ev.SaleStartDate, &ev.SaleStartTime, &ev.MaxTicketsPerUser,
 			&ev.Status, &ev.Currency,
 			&ev.SpotifyURL, &ev.AppleMusicURL, &ev.YouTubeURL, &ev.InstagramURL, &ev.TikTokURL, &ev.ServiceFeePercentage, &ev.CourtesyQuota,
-			&ev.IsPrivate, &ev.PrivateType, &ev.AccessCode, &ev.TicketAdImageURL, &ev.CreatedAt,
+			&ev.IsPrivate, &ev.PrivateType, &ev.AccessCode, &ev.TicketAdImageURL, &ev.HasRPs, &ev.CreatedAt,
 		)
 		if err != nil {
 			if err == sql.ErrNoRows {
@@ -741,14 +744,14 @@ func UpdateEventHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 		var existingName, existingDesc, existingCat, existingCountry, existingCity, existingVenue, existingDate, existingDoors, existingShow, existingSaleDate, existingSaleTime, existingStatus, existingCurr, existingSpot, existingApple, existingYT, existingInsta, existingTikTok string
 		var existingMax, existingCourtesyQuota int
 		var existingFeePercentage float64
-		var existingIsPrivate bool
+		var existingIsPrivate, existingHasRPs bool
 		var existingPrivateType, existingAccessCode, existingTicketAdImageURL string
 		errExist := db.QueryRow(`
-			SELECT name, description, category, country, city, venue_address, event_date, doors_open_time, show_start_time, sale_start_date, sale_start_time, max_tickets_per_user, COALESCE(status, 'Publicado'), COALESCE(currency, 'USD'), COALESCE(spotify_url, ''), COALESCE(apple_music_url, ''), COALESCE(youtube_url, ''), COALESCE(instagram_url, ''), COALESCE(tiktok_url, ''), COALESCE(service_fee_percentage, 20.00), COALESCE(courtesy_quota, 0), COALESCE(is_private, false), COALESCE(private_type, 'interactivo'), COALESCE(access_code, ''), COALESCE(ticket_ad_image_url, '')
+			SELECT name, description, category, country, city, venue_address, event_date, doors_open_time, show_start_time, sale_start_date, sale_start_time, max_tickets_per_user, COALESCE(status, 'Publicado'), COALESCE(currency, 'USD'), COALESCE(spotify_url, ''), COALESCE(apple_music_url, ''), COALESCE(youtube_url, ''), COALESCE(instagram_url, ''), COALESCE(tiktok_url, ''), COALESCE(service_fee_percentage, 20.00), COALESCE(courtesy_quota, 0), COALESCE(is_private, false), COALESCE(private_type, 'interactivo'), COALESCE(access_code, ''), COALESCE(ticket_ad_image_url, ''), COALESCE(has_rps, false)
 			FROM events WHERE id = $1
 		`, eventID).Scan(
 			&existingName, &existingDesc, &existingCat, &existingCountry, &existingCity, &existingVenue, &existingDate, &existingDoors, &existingShow, &existingSaleDate, &existingSaleTime, &existingMax, &existingStatus, &existingCurr, &existingSpot, &existingApple, &existingYT, &existingInsta, &existingTikTok, &existingFeePercentage, &existingCourtesyQuota,
-			&existingIsPrivate, &existingPrivateType, &existingAccessCode, &existingTicketAdImageURL,
+			&existingIsPrivate, &existingPrivateType, &existingAccessCode, &existingTicketAdImageURL, &existingHasRPs,
 		)
 		if errExist != nil {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "evento no encontrado"})
@@ -801,6 +804,11 @@ func UpdateEventHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 		isPrivate := existingIsPrivate
 		if isPrivateStr := r.FormValue("is_private"); isPrivateStr != "" {
 			isPrivate = isPrivateStr == "true" || isPrivateStr == "1"
+		}
+
+		hasRPs := existingHasRPs
+		if hasRPsStr := r.FormValue("has_rps"); hasRPsStr != "" {
+			hasRPs = hasRPsStr == "true" || hasRPsStr == "1"
 		}
 
 		privateType := existingPrivateType
@@ -882,9 +890,9 @@ func UpdateEventHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 				    event_date = $7, doors_open_time = $8, show_start_time = $9, sale_start_date = $10, sale_start_time = $11, 
 				    max_tickets_per_user = $12, status = $13, currency = $14, spotify_url = $15, apple_music_url = $16, youtube_url = $17, 
 				    instagram_url = $18, tiktok_url = $19, service_fee_percentage = $20, courtesy_quota = $21, image_url = $22,
-				    is_private = $23, private_type = $24, access_code = $25, ticket_ad_image_url = $26
-				WHERE id = $27
-			`, name, description, category, country, city, venueAddress, eventDate, doorsOpenTime, showStartTime, saleStartDate, saleStartTime, maxTickets, status, currencyUpdate, spotifyURL, appleMusicURL, youtubeURL, instagramURL, tiktokURL, feePercentage, courtesyQuota, imageURL, isPrivate, privateType, accessCode, ticketAdImageURL, eventID)
+				    is_private = $23, private_type = $24, access_code = $25, ticket_ad_image_url = $26, has_rps = $27
+				WHERE id = $28
+			`, name, description, category, country, city, venueAddress, eventDate, doorsOpenTime, showStartTime, saleStartDate, saleStartTime, maxTickets, status, currencyUpdate, spotifyURL, appleMusicURL, youtubeURL, instagramURL, tiktokURL, feePercentage, courtesyQuota, imageURL, isPrivate, privateType, accessCode, ticketAdImageURL, hasRPs, eventID)
 		} else {
 			_, err = tx.Exec(`
 				UPDATE events 
@@ -892,9 +900,9 @@ func UpdateEventHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 				    event_date = $7, doors_open_time = $8, show_start_time = $9, sale_start_date = $10, sale_start_time = $11, 
 				    max_tickets_per_user = $12, status = $13, currency = $14, spotify_url = $15, apple_music_url = $16, youtube_url = $17, 
 				    instagram_url = $18, tiktok_url = $19, service_fee_percentage = $20, courtesy_quota = $21,
-				    is_private = $22, private_type = $23, access_code = $24, ticket_ad_image_url = $25
-				WHERE id = $26
-			`, name, description, category, country, city, venueAddress, eventDate, doorsOpenTime, showStartTime, saleStartDate, saleStartTime, maxTickets, status, currencyUpdate, spotifyURL, appleMusicURL, youtubeURL, instagramURL, tiktokURL, feePercentage, courtesyQuota, isPrivate, privateType, accessCode, ticketAdImageURL, eventID)
+				    is_private = $22, private_type = $23, access_code = $24, ticket_ad_image_url = $25, has_rps = $26
+				WHERE id = $27
+			`, name, description, category, country, city, venueAddress, eventDate, doorsOpenTime, showStartTime, saleStartDate, saleStartTime, maxTickets, status, currencyUpdate, spotifyURL, appleMusicURL, youtubeURL, instagramURL, tiktokURL, feePercentage, courtesyQuota, isPrivate, privateType, accessCode, ticketAdImageURL, hasRPs, eventID)
 		}
 
 		if err != nil {

@@ -187,8 +187,26 @@ func createTables(db *sql.DB) error {
 	ALTER TABLE events ADD COLUMN IF NOT EXISTS private_type VARCHAR(20) DEFAULT 'interactivo';
 	ALTER TABLE events ADD COLUMN IF NOT EXISTS access_code VARCHAR(100) DEFAULT '';
 	ALTER TABLE events ADD COLUMN IF NOT EXISTS ticket_ad_image_url TEXT DEFAULT '';
+	ALTER TABLE events ADD COLUMN IF NOT EXISTS has_rps BOOLEAN DEFAULT FALSE;
 	`); err != nil {
 		return fmt.Errorf("error creating events table: %w", err)
+	}
+
+	// Create event_rps table for RP referral tracking per event
+	if _, err := db.Exec(`
+	CREATE TABLE IF NOT EXISTS event_rps (
+		id SERIAL PRIMARY KEY,
+		event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+		name TEXT NOT NULL,
+		code TEXT NOT NULL,
+		phone TEXT DEFAULT '',
+		commission_pct NUMERIC(5, 2) DEFAULT 0.00,
+		active BOOLEAN DEFAULT TRUE,
+		created_at TIMESTAMPTZ DEFAULT now(),
+		UNIQUE (event_id, code)
+	);
+	`); err != nil {
+		return fmt.Errorf("error creating event_rps table: %w", err)
 	}
 
 	// Create ticket_categories table
@@ -244,6 +262,8 @@ func createTables(db *sql.DB) error {
 	ALTER TABLE purchases ADD COLUMN IF NOT EXISTS rsvp_at TIMESTAMPTZ NULL;
 	ALTER TABLE purchases ADD COLUMN IF NOT EXISTS rsvp_notes TEXT DEFAULT '';
 	ALTER TABLE purchases ADD COLUMN IF NOT EXISTS event_zone TEXT DEFAULT '';
+	ALTER TABLE purchases ADD COLUMN IF NOT EXISTS rp_id INTEGER REFERENCES event_rps(id) ON DELETE SET NULL;
+	ALTER TABLE purchases ADD COLUMN IF NOT EXISTS rp_code TEXT DEFAULT '';
 	`); err != nil {
 		return fmt.Errorf("error creating purchases table: %w", err)
 	}
@@ -280,6 +300,30 @@ func createTables(db *sql.DB) error {
 	);
 	`); err != nil {
 		return fmt.Errorf("error creating ticket_scans table: %w", err)
+	}
+
+	// Create currency_rates table (admin-configurable static exchange rates in MXN)
+	if _, err := db.Exec(`
+	CREATE TABLE IF NOT EXISTS currency_rates (
+		code VARCHAR(10) PRIMARY KEY,
+		name TEXT NOT NULL DEFAULT '',
+		mxn_rate NUMERIC(14, 6) NOT NULL,
+		updated_at TIMESTAMPTZ DEFAULT now()
+	);
+	INSERT INTO currency_rates (code, name, mxn_rate) VALUES
+		('MXN', 'Peso Mexicano', 1.000000),
+		('USD', 'Dólar Estadounidense', 21.000000),
+		('EUR', 'Euro', 25.000000),
+		('GBP', 'Libra Esterlina', 29.500000),
+		('CAD', 'Dólar Canadiense', 16.800000),
+		('PEN', 'Sol Peruano', 5.600000),
+		('BRL', 'Real Brasileño', 3.800000),
+		('COP', 'Peso Colombiano', 0.005200),
+		('CLP', 'Peso Chileno', 0.022500),
+		('ARS', 'Peso Argentino', 0.022000)
+	ON CONFLICT (code) DO NOTHING;
+	`); err != nil {
+		return fmt.Errorf("error creating currency_rates table: %w", err)
 	}
 
 	// Update legacy categories: change 'Teatro' or 'Teatro y Artes Escénicas' to 'Arte'

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,15 +12,31 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-type ExchangeRatesResponse struct {
-	Result string             `json:"result"`
-	Rates  map[string]float64 `json:"rates"`
+type CurrencyRateRecord struct {
+	Code      string    `json:"code"`
+	Name      string    `json:"name"`
+	MXNRate   float64   `json:"mxn_rate"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// defaultMXNRates holds fallback values (1 unit of currency in MXN) if DB is unavailable.
+var defaultMXNRates = map[string]float64{
+	"MXN": 1.00,
+	"USD": 21.00,
+	"EUR": 25.00,
+	"GBP": 29.50,
+	"CAD": 16.80,
+	"PEN": 5.60,
+	"BRL": 3.80,
+	"COP": 0.0052,
+	"CLP": 0.0225,
+	"ARS": 0.0220,
 }
 
 var (
-	ratesCache     map[string]float64
-	ratesCacheTime time.Time
-	ratesMutex     sync.RWMutex
+	currencyRatesCache map[string]float64
+	currencyRatesAt    time.Time
+	currencyRatesMu    sync.RWMutex
 )
 
 // countryToCurrency maps 2-letter ISO country code to currency code
@@ -43,55 +60,253 @@ var countryToCurrency = map[string]string{
 	"US": "USD",
 }
 
-// GetLiveRates fetches live exchange rates with 1-hour in-memory cache and Redis backup
-func GetLiveRates(rdb *redis.Client) map[string]float64 {
-	ratesMutex.RLock()
-	if ratesCache != nil && time.Since(ratesCacheTime) < 1*time.Hour {
-		defer ratesMutex.RUnlock()
-		return ratesCache
+func invalidateCurrencyRatesCache() {
+	currencyRatesMu.Lock()
+	currencyRatesCache = nil
+	currencyRatesAt = time.Time{}
+	currencyRatesMu.Unlock()
+}
+
+func buildUSDRatesFromMXN(mxnMap map[string]float64) map[string]float64 {
+	usdMXN := mxnMap["USD"]
+	if usdMXN <= 0 {
+		usdMXN = defaultMXNRates["USD"]
 	}
-	ratesMutex.RUnlock()
+	out := make(map[string]float64, len(mxnMap))
+	for code, mxnVal := range mxnMap {
+		if mxnVal > 0 {
+			out[code] = usdMXN / mxnVal
+		}
+	}
+	out["USD"] = 1.0
+	return out
+}
 
-	ratesMutex.Lock()
-	defer ratesMutex.Unlock()
+// GetLiveRates returns currency rates relative to USD = 1.0, loaded from PostgreSQL currency_rates (cached 5m, invalidated on admin update).
+func GetLiveRates(_ *redis.Client) map[string]float64 {
+	currencyRatesMu.RLock()
+	if currencyRatesCache != nil && time.Since(currencyRatesAt) < 5*time.Minute {
+		out := make(map[string]float64, len(currencyRatesCache))
+		for k, v := range currencyRatesCache {
+			out[k] = v
+		}
+		currencyRatesMu.RUnlock()
+		return out
+	}
+	currencyRatesMu.RUnlock()
 
-	// Check again under write lock
-	if ratesCache != nil && time.Since(ratesCacheTime) < 1*time.Hour {
-		return ratesCache
+	mxnMap := make(map[string]float64, len(defaultMXNRates))
+	for k, v := range defaultMXNRates {
+		mxnMap[k] = v
 	}
 
-	// Default fallback rates
-	fallbackRates := map[string]float64{
-		"USD": 1.0,
-		"MXN": 18.50,
-		"COP": 4100.00,
-		"ARS": 950.00,
-		"CLP": 940.00,
-		"EUR": 0.92,
-		"GBP": 0.78,
-		"CAD": 1.36,
-		"BRL": 5.50,
-		"PEN": 3.75,
-	}
-
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get("https://open.er-api.com/v6/latest/USD")
-	if err == nil && resp.StatusCode == http.StatusOK {
-		defer resp.Body.Close()
-		var ratesResp ExchangeRatesResponse
-		if errDecode := json.NewDecoder(resp.Body).Decode(&ratesResp); errDecode == nil && len(ratesResp.Rates) > 0 {
-			ratesCache = ratesResp.Rates
-			ratesCacheTime = time.Now()
-			return ratesCache
+	if globalDB != nil {
+		rows, err := globalDB.Query("SELECT code, mxn_rate FROM currency_rates")
+		if err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var code string
+				var mxnRate float64
+				if errScan := rows.Scan(&code, &mxnRate); errScan == nil && mxnRate > 0 {
+					mxnMap[strings.ToUpper(strings.TrimSpace(code))] = mxnRate
+				}
+			}
 		}
 	}
 
-	ratesCache = fallbackRates
-	ratesCacheTime = time.Now()
-	return ratesCache
+	usdRates := buildUSDRatesFromMXN(mxnMap)
+
+	currencyRatesMu.Lock()
+	currencyRatesCache = usdRates
+	currencyRatesAt = time.Now()
+	currencyRatesMu.Unlock()
+
+	out := make(map[string]float64, len(usdRates))
+	for k, v := range usdRates {
+		out[k] = v
+	}
+	return out
 }
 
-// GetGeoCurrencyHandler returns client's detected currency based on IP, CF headers, and live exchange rates
+// ConvertEventAmount converts a native event price to USD (for internal accounting) and to targetCurrency
+// using the admin-configured static rates (which already include the MXN buffer).
+func ConvertEventAmount(amountNative float64, eventCurrency, targetCurrency string, rates map[string]float64) (amountUSD float64, amountTarget float64) {
+	evCurr := strings.ToUpper(strings.TrimSpace(eventCurrency))
+	if evCurr == "" {
+		evCurr = "USD"
+	}
+	tgtCurr := strings.ToUpper(strings.TrimSpace(targetCurrency))
+	if tgtCurr == "" {
+		tgtCurr = "USD"
+	}
+
+	evRate := rates[evCurr]
+	if evRate <= 0 {
+		evRate = 1.0
+	}
+	tgtRate := rates[tgtCurr]
+	if tgtRate <= 0 {
+		tgtRate = 1.0
+	}
+
+	if evCurr == "USD" {
+		amountUSD = amountNative
+	} else {
+		amountUSD = amountNative / evRate
+	}
+
+	if evCurr == tgtCurr {
+		amountTarget = amountNative
+		return amountUSD, amountTarget
+	}
+
+	if tgtCurr == "USD" {
+		amountTarget = amountUSD
+	} else {
+		amountTarget = amountUSD * tgtRate
+	}
+	return amountUSD, amountTarget
+}
+
+// AdminCurrencyRatesHandler allows administrators to view and update currency_rates in PostgreSQL without restarting the server.
+func AdminCurrencyRatesHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, err := GetAuthenticatedUser(r, db, rdb)
+		if err != nil || user == nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sesión no válida"})
+			return
+		}
+		if user.Role != "administrador" {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "solo los administradores pueden gestionar tasas de cambio"})
+			return
+		}
+
+		switch r.Method {
+		case http.MethodGet:
+			rows, err := db.Query(`
+				SELECT code, COALESCE(name, code), mxn_rate, updated_at
+				FROM currency_rates
+				ORDER BY CASE code
+					WHEN 'USD' THEN 1
+					WHEN 'EUR' THEN 2
+					WHEN 'MXN' THEN 3
+					WHEN 'GBP' THEN 4
+					WHEN 'CAD' THEN 5
+					WHEN 'PEN' THEN 6
+					WHEN 'BRL' THEN 7
+					WHEN 'COP' THEN 8
+					WHEN 'CLP' THEN 9
+					WHEN 'ARS' THEN 10
+					ELSE 99
+				END, code ASC
+			`)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "error al consultar tasas de cambio"})
+				return
+			}
+			defer rows.Close()
+
+			list := make([]CurrencyRateRecord, 0)
+			for rows.Next() {
+				var rec CurrencyRateRecord
+				if errScan := rows.Scan(&rec.Code, &rec.Name, &rec.MXNRate, &rec.UpdatedAt); errScan == nil {
+					list = append(list, rec)
+				}
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"rates": list})
+
+		case http.MethodPost, http.MethodPut:
+			var req struct {
+				Rates []struct {
+					Code    string  `json:"code"`
+					Name    string  `json:"name"`
+					MXNRate float64 `json:"mxn_rate"`
+				} `json:"rates"`
+				Code    string  `json:"code"`
+				MXNRate float64 `json:"mxn_rate"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "solicitud inválida"})
+				return
+			}
+
+			items := req.Rates
+			if len(items) == 0 && strings.TrimSpace(req.Code) != "" {
+				items = append(items, struct {
+					Code    string  `json:"code"`
+					Name    string  `json:"name"`
+					MXNRate float64 `json:"mxn_rate"`
+				}{Code: req.Code, MXNRate: req.MXNRate})
+			}
+
+			if len(items) == 0 {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "debe proporcionar al menos una tasa de cambio"})
+				return
+			}
+
+			tx, err := db.BeginTx(r.Context(), nil)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "error de transacción"})
+				return
+			}
+			defer tx.Rollback()
+
+			for _, item := range items {
+				code := strings.ToUpper(strings.TrimSpace(item.Code))
+				if code == "" {
+					continue
+				}
+				if code == "MXN" {
+					// MXN base is always 1.00 MXN
+					_, _ = tx.Exec("UPDATE currency_rates SET mxn_rate = 1.0, updated_at = NOW() WHERE code = 'MXN'")
+					continue
+				}
+				if item.MXNRate <= 0 {
+					writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("la tasa para %s debe ser mayor a 0", code)})
+					return
+				}
+
+				res, errExec := tx.Exec(`
+					UPDATE currency_rates
+					SET mxn_rate = $1, updated_at = NOW()
+					WHERE code = $2
+				`, item.MXNRate, code)
+				if errExec != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("error al actualizar %s", code)})
+					return
+				}
+				affected, _ := res.RowsAffected()
+				if affected == 0 {
+					name := strings.TrimSpace(item.Name)
+					if name == "" {
+						name = code
+					}
+					_, _ = tx.Exec(`
+						INSERT INTO currency_rates (code, name, mxn_rate, updated_at)
+						VALUES ($1, $2, $3, NOW())
+					`, code, name, item.MXNRate)
+				}
+			}
+
+			if errCommit := tx.Commit(); errCommit != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "error al guardar tasas de cambio"})
+				return
+			}
+
+			invalidateCurrencyRatesCache()
+			writeJSON(w, http.StatusOK, map[string]any{
+				"success": true,
+				"message": "Tasas de cambio actualizadas en tiempo real.",
+				"rates":   GetLiveRates(rdb),
+			})
+
+		default:
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		}
+	}
+}
+
+// GetGeoCurrencyHandler returns client's detected currency based on IP, CF headers, and configured exchange rates
 func GetGeoCurrencyHandler(db interface{}, rdb *redis.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -144,11 +359,11 @@ func GetGeoCurrencyHandler(db interface{}, rdb *redis.Client) http.HandlerFunc {
 		rates := GetLiveRates(rdb)
 
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ip":          clientIP,
-			"country":     countryCode,
-			"currency":    currency,
-			"rates":       rates,
-			"timestamp":   time.Now().Unix(),
+			"ip":        clientIP,
+			"country":   countryCode,
+			"currency":  currency,
+			"rates":     rates,
+			"timestamp": time.Now().Unix(),
 		})
 	}
 }

@@ -84,6 +84,7 @@ type CreateIntentRequest struct {
 	CustomerPhone string             `json:"customer_phone"`
 	Currency      string             `json:"currency"`
 	ExchangeRate  float64            `json:"exchange_rate"`
+	RPCode        string             `json:"rp_code,omitempty"`
 	Tickets       []TicketOrderInput `json:"tickets"`
 }
 
@@ -96,6 +97,7 @@ type ConfirmCheckoutRequest struct {
 	StripePaymentIntentID string             `json:"stripe_payment_intent_id"`
 	Currency              string             `json:"currency"`
 	ExchangeRate          float64            `json:"exchange_rate"`
+	RPCode                string             `json:"rp_code,omitempty"`
 	Tickets               []TicketOrderInput `json:"tickets"`
 	SeatIDs               []int64            `json:"seat_ids,omitempty"`
 }
@@ -127,7 +129,8 @@ func CreatePaymentIntentHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc 
 
 		// Verify event status and dates (reject if paused, cancelled, finalized, sold out, past event, or future sale date)
 		var eventStatus, eventCurrency, eventDate, saleStartDate, saleStartTime string
-		errEv := db.QueryRow("SELECT COALESCE(status, 'Publicado'), COALESCE(currency, 'USD'), COALESCE(event_date, ''), COALESCE(sale_start_date, ''), COALESCE(sale_start_time, '') FROM events WHERE id = $1", req.EventID).Scan(&eventStatus, &eventCurrency, &eventDate, &saleStartDate, &saleStartTime)
+		var eventHasRPs bool
+		errEv := db.QueryRow("SELECT COALESCE(status, 'Publicado'), COALESCE(currency, 'USD'), COALESCE(event_date, ''), COALESCE(sale_start_date, ''), COALESCE(sale_start_time, ''), COALESCE(has_rps, false) FROM events WHERE id = $1", req.EventID).Scan(&eventStatus, &eventCurrency, &eventDate, &saleStartDate, &saleStartTime, &eventHasRPs)
 		if errEv != nil {
 			if errEv == sql.ErrNoRows {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "el evento especificado no existe"})
@@ -151,6 +154,22 @@ func CreatePaymentIntentHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc 
 			}
 			if saleStartDate != "" && saleStartDate > todayStr {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("La venta de boletos para este evento inicia el %s a las %s.", saleStartDate, saleStartTime)})
+				return
+			}
+		}
+
+		// Validate optional RP code if provided
+		normalizedRPCode := NormalizeRPCode(req.RPCode)
+		if strings.TrimSpace(req.RPCode) != "" {
+			if !eventHasRPs || normalizedRPCode == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "El código de RP ingresado no es válido para este evento."})
+				return
+			}
+			var rpID int64
+			var rpActive bool
+			errRP := db.QueryRow("SELECT id, COALESCE(active, true) FROM event_rps WHERE event_id = $1 AND UPPER(code) = $2", req.EventID, normalizedRPCode).Scan(&rpID, &rpActive)
+			if errRP != nil || !rpActive {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("El código de RP '%s' no existe o se encuentra inactivo para este evento.", normalizedRPCode)})
 				return
 			}
 		}
@@ -215,22 +234,8 @@ func CreatePaymentIntentHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc 
 			itemNative := priceNative * float64(chargeableUnits)
 			subtotalNative += itemNative
 
-			var itemUSD float64
-			if strings.EqualFold(eventCurrency, "USD") {
-				itemUSD = itemNative
-			} else {
-				itemUSD = itemNative / eventRate
-			}
+			itemUSD, itemTarget := ConvertEventAmount(itemNative, eventCurrency, currency, liveRates)
 			subtotalUSD += itemUSD
-
-			var itemTarget float64
-			if strings.EqualFold(currency, eventCurrency) {
-				itemTarget = itemNative
-			} else if strings.EqualFold(currency, "USD") {
-				itemTarget = itemUSD
-			} else {
-				itemTarget = itemUSD * targetRate
-			}
 			subtotalTarget += itemTarget
 		}
 
@@ -271,6 +276,9 @@ func CreatePaymentIntentHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc 
 		}
 		params.AddMetadata("order_number", orderNumber)
 		params.AddMetadata("event_id", fmt.Sprintf("%d", req.EventID))
+		if normalizedRPCode != "" {
+			params.AddMetadata("rp_code", normalizedRPCode)
+		}
 
 		pi, err := paymentintent.New(params)
 		if err != nil {
@@ -480,21 +488,7 @@ func ConfirmCheckoutHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 				return
 			}
 
-			var priceUSD float64
-			if strings.EqualFold(eventCurrency, "USD") {
-				priceUSD = priceNative
-			} else {
-				priceUSD = priceNative / eventRate
-			}
-
-			var priceTarget float64
-			if strings.EqualFold(currency, eventCurrency) {
-				priceTarget = priceNative
-			} else if strings.EqualFold(currency, "USD") {
-				priceTarget = priceUSD
-			} else {
-				priceTarget = priceUSD * targetRate
-			}
+			priceUSD, priceTarget := ConvertEventAmount(priceNative, eventCurrency, currency, liveRates)
 
 			chargeableUnits := item.Quantity
 			if is2x1 {
@@ -536,6 +530,23 @@ func ConfirmCheckoutHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 
 		effExchangeRate := targetRate / eventRate
 
+		// Resolve RP attribution if provided in request or Stripe PaymentIntent metadata
+		rawRPCode := strings.TrimSpace(req.RPCode)
+		if rawRPCode == "" && pi != nil && pi.Metadata != nil {
+			rawRPCode = strings.TrimSpace(pi.Metadata["rp_code"])
+		}
+		normalizedConfirmRP := NormalizeRPCode(rawRPCode)
+		var rpIDPtr *int64
+		var savedRPCode string
+		if normalizedConfirmRP != "" {
+			var foundRPID int64
+			var foundCode string
+			if errRP := tx.QueryRow("SELECT id, code FROM event_rps WHERE event_id = $1 AND UPPER(code) = $2", req.EventID, normalizedConfirmRP).Scan(&foundRPID, &foundCode); errRP == nil && foundRPID > 0 {
+				rpIDPtr = &foundRPID
+				savedRPCode = foundCode
+			}
+		}
+
 		// Insert into purchases table
 		var purchaseID int64
 		err = tx.QueryRow(`
@@ -543,14 +554,16 @@ func ConfirmCheckoutHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 				order_number, event_id, customer_name, customer_email, customer_phone,
 				subtotal, service_fee, total_amount,
 				subtotal_usd, service_fee_usd, total_amount_usd,
-				currency, event_currency, exchange_rate, stripe_payment_intent_id, status
+				currency, event_currency, exchange_rate, stripe_payment_intent_id, status,
+				rp_id, rp_code
 			)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'completed')
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'completed', $16, $17)
 			RETURNING id
 		`, req.OrderNumber, req.EventID, req.CustomerName, req.CustomerEmail, req.CustomerPhone,
 			totalSubtotalTarget, serviceFeeTarget, totalAmountTarget,
 			totalSubtotalUSD, serviceFeeUSD, totalAmountUSD,
-			currency, eventCurrency, effExchangeRate, req.StripePaymentIntentID).Scan(&purchaseID)
+			currency, eventCurrency, effExchangeRate, req.StripePaymentIntentID,
+			rpIDPtr, savedRPCode).Scan(&purchaseID)
 
 		if err != nil {
 			log.Printf("[CONFIRM ERROR] Inserting into purchases table failed: %v", err)
@@ -1036,6 +1049,7 @@ type CreateSessionRequest struct {
 	CustomerPhone string             `json:"customer_phone"`
 	Currency      string             `json:"currency"`
 	ExchangeRate  float64            `json:"exchange_rate"`
+	RPCode        string             `json:"rp_code,omitempty"`
 	Tickets       []TicketOrderInput `json:"tickets"`
 	SuccessURL    string             `json:"success_url"`
 	CancelURL     string             `json:"cancel_url"`
@@ -1050,6 +1064,7 @@ type ConfirmSessionRequest struct {
 	CustomerPhone string             `json:"customer_phone"`
 	Currency      string             `json:"currency"`
 	ExchangeRate  float64            `json:"exchange_rate"`
+	RPCode        string             `json:"rp_code,omitempty"`
 	Tickets       []TicketOrderInput `json:"tickets"`
 }
 
@@ -1064,10 +1079,12 @@ func CreateCheckoutSessionHandler(db *sql.DB) http.HandlerFunc {
 		if currency == "" {
 			currency = "USD"
 		}
-		rate := req.ExchangeRate
-		if rate <= 0 {
-			rate = 1.0
+		var eventCurrency string
+		_ = db.QueryRow(`SELECT COALESCE(currency, 'USD') FROM events WHERE id = $1`, req.EventID).Scan(&eventCurrency)
+		if eventCurrency == "" {
+			eventCurrency = "USD"
 		}
+		staticRates := GetLiveRates(nil)
 
 		var lineItems []*stripe.CheckoutSessionLineItemParams
 		var subtotalConverted float64
@@ -1077,17 +1094,17 @@ func CreateCheckoutSessionHandler(db *sql.DB) http.HandlerFunc {
 				continue
 			}
 			var catName string
-			var priceUSD float64
+			var priceNative float64
 			var is2x1 bool
-			err := db.QueryRow(`SELECT name, price, COALESCE(is_2x1, false) FROM ticket_categories WHERE id = $1`, item.ID).Scan(&catName, &priceUSD, &is2x1)
+			err := db.QueryRow(`SELECT name, price, COALESCE(is_2x1, false) FROM ticket_categories WHERE id = $1`, item.ID).Scan(&catName, &priceNative, &is2x1)
 			if err == nil {
 				chargeableUnits := item.Quantity
 				if is2x1 {
 					chargeableUnits = int(math.Ceil(float64(item.Quantity) / 2.0))
 				}
-				priceConverted := priceUSD * rate
-				subtotalConverted += priceConverted * float64(chargeableUnits)
-				effUnitAmount := toStripeAmount((priceConverted*float64(chargeableUnits))/float64(item.Quantity), currency)
+				_, priceTarget := ConvertEventAmount(priceNative, eventCurrency, currency, staticRates)
+				subtotalConverted += priceTarget * float64(chargeableUnits)
+				effUnitAmount := toStripeAmount((priceTarget*float64(chargeableUnits))/float64(item.Quantity), currency)
 				lineItems = append(lineItems, &stripe.CheckoutSessionLineItemParams{
 					PriceData: &stripe.CheckoutSessionLineItemPriceDataParams{
 						Currency:   stripe.String(strings.ToLower(currency)),
@@ -1138,8 +1155,12 @@ func CreateCheckoutSessionHandler(db *sql.DB) http.HandlerFunc {
 		if req.CustomerEmail != "" {
 			params.CustomerEmail = stripe.String(req.CustomerEmail)
 		}
+		normalizedRPCode := NormalizeRPCode(req.RPCode)
 		params.AddMetadata("order_number", orderNumber)
 		params.AddMetadata("event_id", fmt.Sprintf("%d", req.EventID))
+		if normalizedRPCode != "" {
+			params.AddMetadata("rp_code", normalizedRPCode)
+		}
 		s, err := session.New(params)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})

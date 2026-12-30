@@ -14,33 +14,43 @@ import (
 )
 
 type TicketCategoryStat struct {
-	ID               int64   `json:"id"`
-	Name             string  `json:"name"`
-	PriceUSD         float64 `json:"price_usd"`
-	Capacity         int     `json:"capacity"`
-	TicketsSold      int     `json:"tickets_sold"`
-	TicketsRemaining int     `json:"tickets_remaining"`
-	NetRevenueUSD    float64 `json:"net_revenue_usd"`
-	ServiceFeeUSD    float64 `json:"service_fee_usd"`
-	GrossRevenueUSD  float64 `json:"gross_revenue_usd"`
-	PercentageSold   float64 `json:"percentage_sold"`
+	ID                int64   `json:"id"`
+	Name              string  `json:"name"`
+	PriceUSD          float64 `json:"price_usd"`
+	PriceEvent        float64 `json:"price_event"`
+	Capacity          int     `json:"capacity"`
+	TicketsSold       int     `json:"tickets_sold"`
+	TicketsRemaining  int     `json:"tickets_remaining"`
+	NetRevenueUSD     float64 `json:"net_revenue_usd"`
+	ServiceFeeUSD     float64 `json:"service_fee_usd"`
+	GrossRevenueUSD   float64 `json:"gross_revenue_usd"`
+	NetRevenueEvent   float64 `json:"net_revenue_event"`
+	ServiceFeeEvent   float64 `json:"service_fee_event"`
+	GrossRevenueEvent float64 `json:"gross_revenue_event"`
+	PercentageSold    float64 `json:"percentage_sold"`
 }
 
 type AttendeeRecord struct {
-	OrderID        int64     `json:"order_id"`
-	OrderNumber    string    `json:"order_number"`
-	CustomerName   string    `json:"customer_name"`
-	CustomerEmail  string    `json:"customer_email"`
-	CustomerPhone  string    `json:"customer_phone"`
-	TicketDetails  string    `json:"ticket_details"`
-	BaseAmountUSD  float64   `json:"base_amount_usd"`
-	ServiceFeeUSD  float64   `json:"service_fee_usd"`
-	TotalAmountUSD float64   `json:"total_amount_usd"`
-	Currency       string    `json:"currency"` // Always "USD"
-	Status         string    `json:"status"`
-	Scanned        bool      `json:"scanned"`
-	ScannedAt      string    `json:"scanned_at,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
+	OrderID          int64     `json:"order_id"`
+	OrderNumber      string    `json:"order_number"`
+	CustomerName     string    `json:"customer_name"`
+	CustomerEmail    string    `json:"customer_email"`
+	CustomerPhone    string    `json:"customer_phone"`
+	TicketDetails    string    `json:"ticket_details"`
+	BaseAmountUSD    float64   `json:"base_amount_usd"`
+	ServiceFeeUSD    float64   `json:"service_fee_usd"`
+	TotalAmountUSD   float64   `json:"total_amount_usd"`
+	BaseAmountEvent  float64   `json:"base_amount_event"`
+	ServiceFeeEvent  float64   `json:"service_fee_event"`
+	TotalAmountEvent float64   `json:"total_amount_event"`
+	Currency         string    `json:"currency"`
+	EventCurrency    string    `json:"event_currency"`
+	Status           string    `json:"status"`
+	Scanned          bool      `json:"scanned"`
+	ScannedAt        string    `json:"scanned_at,omitempty"`
+	RPCode           string    `json:"rp_code,omitempty"`
+	RPName           string    `json:"rp_name,omitempty"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 type EventStatsResponse struct {
@@ -54,6 +64,9 @@ type EventStatsResponse struct {
 	NetRevenueUSD         float64              `json:"net_revenue_usd"`
 	TotalServiceFeeUSD    float64              `json:"total_service_fee_usd"`
 	GrossRevenueUSD       float64              `json:"gross_revenue_usd"`
+	NetRevenueEvent       float64              `json:"net_revenue_event"`
+	TotalServiceFeeEvent  float64              `json:"total_service_fee_event"`
+	GrossRevenueEvent     float64              `json:"gross_revenue_event"`
 	TotalTicketsCapacity  int                  `json:"total_tickets_capacity"`
 	TotalTicketsSold      int                  `json:"total_tickets_sold"`
 	TotalTicketsRemaining int                  `json:"total_tickets_remaining"`
@@ -61,6 +74,7 @@ type EventStatsResponse struct {
 	TotalOrders           int                  `json:"total_orders"`
 	CategoryStats         []TicketCategoryStat `json:"category_stats"`
 	Attendees             []AttendeeRecord     `json:"attendees"`
+	RPsStats              []EventRPStat        `json:"rps_stats,omitempty"`
 	TimeRange             string               `json:"time_range"`
 }
 
@@ -72,23 +86,43 @@ type DashboardEventSummary struct {
 	EventDate           string  `json:"event_date"`
 	ImageURL            string  `json:"image_url"`
 	Status              string  `json:"status"`
+	Currency            string  `json:"currency"`
+	HasRPs              bool    `json:"has_rps"`
 	TicketsSold         int     `json:"tickets_sold"`
+	PaidTicketsSold     int     `json:"paid_tickets_sold"`
+	CourtesyTickets     int     `json:"courtesy_tickets"`
+	RPTicketsSold       int     `json:"rp_tickets_sold"`
+	RPNetRevenueUSD     float64 `json:"rp_net_revenue_usd"`
+	RPNetRevenueEvent   float64 `json:"rp_net_revenue_event"`
+	ScannedTickets      int     `json:"scanned_tickets"`
 	TicketsCapacity     int     `json:"tickets_capacity"`
 	OccupancyPercentage float64 `json:"occupancy_percentage"`
 	NetRevenueUSD       float64 `json:"net_revenue_usd"`
 	GrossRevenueUSD     float64 `json:"gross_revenue_usd"`
+	NetRevenueEvent     float64 `json:"net_revenue_event"`
+	GrossRevenueEvent   float64 `json:"gross_revenue_event"`
 }
 
 type DashboardRecentTransaction struct {
-	OrderNumber    string    `json:"order_number"`
-	CustomerName   string    `json:"customer_name"`
-	CustomerEmail  string    `json:"customer_email"`
-	EventName      string    `json:"event_name"`
-	TicketDetails  string    `json:"ticket_details"`
-	BaseAmountUSD  float64   `json:"base_amount_usd"`
-	ServiceFeeUSD  float64   `json:"service_fee_usd"`
-	TotalAmountUSD float64   `json:"total_amount_usd"`
-	CreatedAt      time.Time `json:"created_at"`
+	OrderNumber      string    `json:"order_number"`
+	EventID          int64     `json:"event_id"`
+	CustomerName     string    `json:"customer_name"`
+	CustomerEmail    string    `json:"customer_email"`
+	EventName        string    `json:"event_name"`
+	EventCurrency    string    `json:"event_currency"`
+	TicketDetails    string    `json:"ticket_details"`
+	TicketsCount     int       `json:"tickets_count"`
+	IsCourtesy       bool      `json:"is_courtesy"`
+	RPCode           string    `json:"rp_code"`
+	RPName           string    `json:"rp_name"`
+	ScannedCount     int       `json:"scanned_count"`
+	BaseAmountUSD    float64   `json:"base_amount_usd"`
+	ServiceFeeUSD    float64   `json:"service_fee_usd"`
+	TotalAmountUSD   float64   `json:"total_amount_usd"`
+	BaseAmountEvent  float64   `json:"base_amount_event"`
+	ServiceFeeEvent  float64   `json:"service_fee_event"`
+	TotalAmountEvent float64   `json:"total_amount_event"`
+	CreatedAt        time.Time `json:"created_at"`
 }
 
 type DashboardOrganizerUserSummary struct {
@@ -109,6 +143,11 @@ type DashboardOverviewResponse struct {
 	TotalServiceFeeUSD    float64                         `json:"total_service_fee_usd"`
 	GrossRevenueUSD       float64                         `json:"gross_revenue_usd"`
 	TotalTicketsSold      int                             `json:"total_tickets_sold"`
+	TotalPaidTickets      int                             `json:"total_paid_tickets"`
+	TotalCourtesyTickets  int                             `json:"total_courtesy_tickets"`
+	TotalRPTickets        int                             `json:"total_rp_tickets"`
+	TotalRPNetRevenueUSD  float64                         `json:"total_rp_net_revenue_usd"`
+	TotalScannedTickets   int                             `json:"total_scanned_tickets"`
 	TotalTicketsCapacity  int                             `json:"total_tickets_capacity"`
 	OccupancyPercentage   float64                         `json:"occupancy_percentage"`
 	TotalEvents           int                             `json:"total_events"`
@@ -120,6 +159,7 @@ type DashboardOverviewResponse struct {
 	TotalPromoters        int                             `json:"total_promoters"`
 	Events                []DashboardEventSummary         `json:"events"`
 	RecentTransactions    []DashboardRecentTransaction    `json:"recent_transactions"`
+	RPsSummary            []EventRPStat                   `json:"rps_summary"`
 	OrganizersSummary     []DashboardOrganizerUserSummary `json:"organizers_summary,omitempty"`
 }
 
@@ -153,7 +193,7 @@ func GetDashboardOverviewHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc
 
 		// Query Events for dashboard
 		eventRows, err := db.Query(`
-			SELECT e.id, e.name, e.category, e.city, e.event_date, COALESCE(e.image_url, ''), COALESCE(e.status, 'Publicado'),
+			SELECT e.id, e.name, e.category, e.city, e.event_date, COALESCE(e.image_url, ''), COALESCE(e.status, 'Publicado'), COALESCE(NULLIF(e.currency, ''), 'USD'), COALESCE(e.has_rps, false),
 				COALESCE((
 					SELECT SUM(tc.capacity) FROM ticket_categories tc WHERE tc.event_id = e.id
 				), 0) as remaining_capacity,
@@ -164,6 +204,46 @@ func GetDashboardOverviewHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc
 					WHERE p.event_id = e.id AND p.status = 'completed'
 				), 0) as sold,
 				COALESCE((
+					SELECT SUM(pi.quantity)
+					FROM purchase_items pi
+					JOIN purchases p ON p.id = pi.purchase_id
+					WHERE p.event_id = e.id AND p.status = 'completed' AND COALESCE(p.is_courtesy, false) = false
+				), 0) as paid_sold,
+				COALESCE((
+					SELECT SUM(pi.quantity)
+					FROM purchase_items pi
+					JOIN purchases p ON p.id = pi.purchase_id
+					WHERE p.event_id = e.id AND p.status = 'completed' AND COALESCE(p.is_courtesy, false) = true
+				), 0) as courtesy_cnt,
+				COALESCE((
+					SELECT SUM(pi.quantity)
+					FROM purchase_items pi
+					JOIN purchases p ON p.id = pi.purchase_id
+					WHERE p.event_id = e.id AND p.status = 'completed' AND COALESCE(p.is_courtesy, false) = false
+					  AND (p.rp_id IS NOT NULL OR COALESCE(p.rp_code, '') != '')
+				), 0) as rp_sold,
+				COALESCE((
+					SELECT SUM(COALESCE(NULLIF(p.subtotal_usd, 0), p.subtotal))
+					FROM purchases p
+					WHERE p.event_id = e.id AND p.status = 'completed' AND COALESCE(p.is_courtesy, false) = false
+					  AND (p.rp_id IS NOT NULL OR COALESCE(p.rp_code, '') != '')
+				), 0) as rp_net_usd,
+				COALESCE((
+					SELECT SUM(
+						CASE
+							WHEN UPPER(COALESCE(p.currency, '')) = UPPER(COALESCE(NULLIF(e.currency, ''), 'USD')) THEN p.subtotal
+							WHEN COALESCE(p.exchange_rate, 0) > 0 THEN p.subtotal / p.exchange_rate
+							ELSE p.subtotal_usd
+						END
+					)
+					FROM purchases p
+					WHERE p.event_id = e.id AND p.status = 'completed' AND COALESCE(p.is_courtesy, false) = false
+					  AND (p.rp_id IS NOT NULL OR COALESCE(p.rp_code, '') != '')
+				), 0) as rp_net_event,
+				COALESCE((
+					SELECT COUNT(*) FROM ticket_scans ts WHERE ts.event_id = e.id
+				), 0) as scanned_cnt,
+				COALESCE((
 					SELECT SUM(COALESCE(NULLIF(p.subtotal_usd, 0), p.subtotal))
 					FROM purchases p
 					WHERE p.event_id = e.id AND p.status = 'completed'
@@ -172,14 +252,36 @@ func GetDashboardOverviewHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc
 					SELECT SUM(COALESCE(NULLIF(p.service_fee_usd, 0), p.service_fee))
 					FROM purchases p
 					WHERE p.event_id = e.id AND p.status = 'completed'
-				), 0) as fee_usd
+				), 0) as fee_usd,
+				COALESCE((
+					SELECT SUM(
+						CASE
+							WHEN UPPER(COALESCE(p.currency, '')) = UPPER(COALESCE(NULLIF(e.currency, ''), 'USD')) THEN p.subtotal
+							WHEN COALESCE(p.exchange_rate, 0) > 0 THEN p.subtotal / p.exchange_rate
+							ELSE p.subtotal_usd
+						END
+					)
+					FROM purchases p
+					WHERE p.event_id = e.id AND p.status = 'completed'
+				), 0) as net_event,
+				COALESCE((
+					SELECT SUM(
+						CASE
+							WHEN UPPER(COALESCE(p.currency, '')) = UPPER(COALESCE(NULLIF(e.currency, ''), 'USD')) THEN p.service_fee
+							WHEN COALESCE(p.exchange_rate, 0) > 0 THEN p.service_fee / p.exchange_rate
+							ELSE p.service_fee_usd
+						END
+					)
+					FROM purchases p
+					WHERE p.event_id = e.id AND p.status = 'completed'
+				), 0) as fee_event
 			FROM events e` + eventWhereClause + `
 			ORDER BY e.created_at DESC
 		`)
 
 		events := make([]DashboardEventSummary, 0)
-		var totalCapacitySum, totalSoldSum int
-		var netRevUSDSum, totalServiceFeeUSD, totalGrossUSD float64
+		var totalCapacitySum, totalSoldSum, totalPaidSum, totalCourtesySum, totalRPSum, totalScannedSum int
+		var netRevUSDSum, totalServiceFeeUSD, totalGrossUSD, totalRPNetUSDSum float64
 		var activeEvents, upcomingEvents, completedEvents int
 
 		todayStr := time.Now().Format("2006-01-02")
@@ -189,13 +291,16 @@ func GetDashboardOverviewHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc
 			for eventRows.Next() {
 				var ev DashboardEventSummary
 				var totalCatCapacity int
-				var feeUSD float64
+				var feeUSD, feeEvent float64
 				if scanErr := eventRows.Scan(
-					&ev.ID, &ev.Name, &ev.Category, &ev.City, &ev.EventDate, &ev.ImageURL, &ev.Status,
-					&totalCatCapacity, &ev.TicketsSold, &ev.NetRevenueUSD, &feeUSD,
+					&ev.ID, &ev.Name, &ev.Category, &ev.City, &ev.EventDate, &ev.ImageURL, &ev.Status, &ev.Currency, &ev.HasRPs,
+					&totalCatCapacity, &ev.TicketsSold, &ev.PaidTicketsSold, &ev.CourtesyTickets,
+					&ev.RPTicketsSold, &ev.RPNetRevenueUSD, &ev.RPNetRevenueEvent, &ev.ScannedTickets,
+					&ev.NetRevenueUSD, &feeUSD, &ev.NetRevenueEvent, &feeEvent,
 				); scanErr == nil {
 					ev.TicketsCapacity = totalCatCapacity
 					ev.GrossRevenueUSD = ev.NetRevenueUSD + feeUSD
+					ev.GrossRevenueEvent = ev.NetRevenueEvent + feeEvent
 
 					if ev.TicketsCapacity > 0 {
 						ev.OccupancyPercentage = (float64(ev.TicketsSold) / float64(ev.TicketsCapacity)) * 100.0
@@ -209,6 +314,11 @@ func GetDashboardOverviewHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc
 
 					totalCapacitySum += ev.TicketsCapacity
 					totalSoldSum += ev.TicketsSold
+					totalPaidSum += ev.PaidTicketsSold
+					totalCourtesySum += ev.CourtesyTickets
+					totalRPSum += ev.RPTicketsSold
+					totalRPNetUSDSum += ev.RPNetRevenueUSD
+					totalScannedSum += ev.ScannedTickets
 
 					events = append(events, ev)
 				}
@@ -242,18 +352,44 @@ func GetDashboardOverviewHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc
 		}
 
 		txRows, errTx := db.Query(`
-			SELECT p.order_number, p.customer_name, p.customer_email, e.name as event_name, p.created_at,
+			SELECT p.order_number, p.event_id, p.customer_name, p.customer_email, e.name as event_name, COALESCE(NULLIF(e.currency, ''), 'USD') as event_currency, p.created_at,
 				COALESCE((
 					SELECT STRING_AGG(pi.quantity || 'x ' || pi.ticket_name, ', ')
 					FROM purchase_items pi WHERE pi.purchase_id = p.id
 				), 'Boleto General') as ticket_details,
+				COALESCE((
+					SELECT SUM(pi.quantity)
+					FROM purchase_items pi WHERE pi.purchase_id = p.id
+				), 1) as tickets_cnt,
+				COALESCE(p.is_courtesy, false) as is_courtesy,
+				COALESCE(NULLIF(p.rp_code, ''), COALESCE(rp.code, '')) as rp_code,
+				COALESCE(rp.name, '') as rp_name,
+				COALESCE((
+					SELECT COUNT(*) FROM ticket_scans ts WHERE ts.order_number = p.order_number
+				), 0) as scanned_cnt,
 				COALESCE(NULLIF(p.subtotal_usd, 0), p.subtotal) as base_usd,
 				COALESCE(NULLIF(p.service_fee_usd, 0), p.service_fee) as fee_usd,
-				COALESCE(NULLIF(p.total_amount_usd, 0), p.total_amount) as total_usd
+				COALESCE(NULLIF(p.total_amount_usd, 0), p.total_amount) as total_usd,
+				CASE
+					WHEN UPPER(COALESCE(p.currency, '')) = UPPER(COALESCE(NULLIF(e.currency, ''), 'USD')) THEN p.subtotal
+					WHEN COALESCE(p.exchange_rate, 0) > 0 THEN p.subtotal / p.exchange_rate
+					ELSE p.subtotal_usd
+				END as base_event,
+				CASE
+					WHEN UPPER(COALESCE(p.currency, '')) = UPPER(COALESCE(NULLIF(e.currency, ''), 'USD')) THEN p.service_fee
+					WHEN COALESCE(p.exchange_rate, 0) > 0 THEN p.service_fee / p.exchange_rate
+					ELSE p.service_fee_usd
+				END as fee_event,
+				CASE
+					WHEN UPPER(COALESCE(p.currency, '')) = UPPER(COALESCE(NULLIF(e.currency, ''), 'USD')) THEN p.total_amount
+					WHEN COALESCE(p.exchange_rate, 0) > 0 THEN p.total_amount / p.exchange_rate
+					ELSE p.total_amount_usd
+				END as total_event
 			FROM purchases p
-			JOIN events e ON e.id = p.event_id` + purchaseWhereClause + `
+			JOIN events e ON e.id = p.event_id
+			LEFT JOIN event_rps rp ON rp.id = p.rp_id` + purchaseWhereClause + `
 			ORDER BY p.created_at DESC
-			LIMIT 10
+			LIMIT 150
 		`)
 
 		recentTxs := make([]DashboardRecentTransaction, 0)
@@ -262,12 +398,26 @@ func GetDashboardOverviewHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc
 			for txRows.Next() {
 				var tx DashboardRecentTransaction
 				if errScan := txRows.Scan(
-					&tx.OrderNumber, &tx.CustomerName, &tx.CustomerEmail, &tx.EventName, &tx.CreatedAt,
-					&tx.TicketDetails, &tx.BaseAmountUSD, &tx.ServiceFeeUSD, &tx.TotalAmountUSD,
+					&tx.OrderNumber, &tx.EventID, &tx.CustomerName, &tx.CustomerEmail, &tx.EventName, &tx.EventCurrency, &tx.CreatedAt,
+					&tx.TicketDetails, &tx.TicketsCount, &tx.IsCourtesy, &tx.RPCode, &tx.RPName, &tx.ScannedCount,
+					&tx.BaseAmountUSD, &tx.ServiceFeeUSD, &tx.TotalAmountUSD,
+					&tx.BaseAmountEvent, &tx.ServiceFeeEvent, &tx.TotalAmountEvent,
 				); errScan == nil {
 					recentTxs = append(recentTxs, tx)
 				}
 			}
+		}
+
+		// Query RPs performance summary scoped to user role
+		var rpWhere string
+		var rpArgs []any
+		if userRole != "administrador" {
+			rpWhere = "WHERE e.organizer_id = $1"
+			rpArgs = []any{currentUserID}
+		}
+		rpsSummary, errRPs := queryRPsWithStats(db, rpWhere, rpArgs...)
+		if errRPs != nil || rpsSummary == nil {
+			rpsSummary = make([]EventRPStat, 0)
 		}
 
 		// Query User/Organizer Counts if Admin
@@ -314,6 +464,11 @@ func GetDashboardOverviewHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc
 			TotalServiceFeeUSD:    totalServiceFeeUSD,
 			GrossRevenueUSD:       totalGrossUSD,
 			TotalTicketsSold:      totalSoldSum,
+			TotalPaidTickets:      totalPaidSum,
+			TotalCourtesyTickets:  totalCourtesySum,
+			TotalRPTickets:        totalRPSum,
+			TotalRPNetRevenueUSD:  totalRPNetUSDSum,
+			TotalScannedTickets:   totalScannedSum,
 			TotalTicketsCapacity:  totalCapacitySum,
 			OccupancyPercentage:   occupancyPercentage,
 			TotalEvents:           len(events),
@@ -325,6 +480,7 @@ func GetDashboardOverviewHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc
 			TotalPromoters:        totalPromoters,
 			Events:                events,
 			RecentTransactions:    recentTxs,
+			RPsSummary:            rpsSummary,
 			OrganizersSummary:     organizersSummary,
 		}
 
@@ -447,6 +603,7 @@ func GetOrganizerEventStatsHandler(db *sql.DB, rdb *redis.Client) http.HandlerFu
 					cat.TicketsRemaining = 0
 				}
 
+				cat.PriceEvent = catPriceNative
 				if strings.EqualFold(eventCurrency, "USD") {
 					cat.PriceUSD = catPriceNative
 				} else {
@@ -459,6 +616,10 @@ func GetOrganizerEventStatsHandler(db *sql.DB, rdb *redis.Client) http.HandlerFu
 				}
 				cat.ServiceFeeUSD = cat.NetRevenueUSD * eventFeeRate
 				cat.GrossRevenueUSD = cat.NetRevenueUSD + cat.ServiceFeeUSD
+
+				cat.NetRevenueEvent = cat.NetRevenueUSD * eventRate
+				cat.ServiceFeeEvent = cat.ServiceFeeUSD * eventRate
+				cat.GrossRevenueEvent = cat.GrossRevenueUSD * eventRate
 
 				if cat.Capacity > 0 {
 					cat.PercentageSold = (float64(cat.TicketsSold) / float64(cat.Capacity)) * 100.0
@@ -480,12 +641,37 @@ func GetOrganizerEventStatsHandler(db *sql.DB, rdb *redis.Client) http.HandlerFu
 		}
 
 		// Calculate actual recorded event totals directly from purchases table
+		var netRevenueEvent, totalServiceFeeEvent, grossRevenueEvent float64
 		_ = db.QueryRow(`
 			SELECT COALESCE(SUM(COALESCE(NULLIF(p.subtotal_usd, 0), p.subtotal)), 0),
 			       COALESCE(SUM(COALESCE(NULLIF(p.service_fee_usd, 0), p.service_fee)), 0),
-			       COALESCE(SUM(COALESCE(NULLIF(p.total_amount_usd, 0), p.total_amount)), 0)
+			       COALESCE(SUM(COALESCE(NULLIF(p.total_amount_usd, 0), p.total_amount)), 0),
+			       COALESCE(SUM(
+			           CASE
+			               WHEN UPPER(COALESCE(p.currency, '')) = UPPER($2) THEN p.subtotal
+			               WHEN COALESCE(p.exchange_rate, 0) > 0 THEN p.subtotal / p.exchange_rate
+			               ELSE p.subtotal_usd
+			           END
+			       ), 0),
+			       COALESCE(SUM(
+			           CASE
+			               WHEN UPPER(COALESCE(p.currency, '')) = UPPER($2) THEN p.service_fee
+			               WHEN COALESCE(p.exchange_rate, 0) > 0 THEN p.service_fee / p.exchange_rate
+			               ELSE p.service_fee_usd
+			           END
+			       ), 0),
+			       COALESCE(SUM(
+			           CASE
+			               WHEN UPPER(COALESCE(p.currency, '')) = UPPER($2) THEN p.total_amount
+			               WHEN COALESCE(p.exchange_rate, 0) > 0 THEN p.total_amount / p.exchange_rate
+			               ELSE p.total_amount_usd
+			           END
+			       ), 0)
 			FROM purchases p
-			WHERE p.event_id = $1 AND p.status = 'completed'`+timeClause, eventID).Scan(&netRevenueUSD, &totalServiceFeeUSD, &grossRevenueUSD)
+			WHERE p.event_id = $1 AND p.status = 'completed'`+timeClause, eventID, eventCurrency).Scan(
+			&netRevenueUSD, &totalServiceFeeUSD, &grossRevenueUSD,
+			&netRevenueEvent, &totalServiceFeeEvent, &grossRevenueEvent,
+		)
 
 		// Query Attendees & Purchases List reading actual recorded purchase financial amounts directly
 		attendeeRows, err := db.Query(`
@@ -493,16 +679,34 @@ func GetOrganizerEventStatsHandler(db *sql.DB, rdb *redis.Client) http.HandlerFu
 				COALESCE(NULLIF(p.subtotal_usd, 0), p.subtotal) as base_usd,
 				COALESCE(NULLIF(p.service_fee_usd, 0), p.service_fee) as fee_usd,
 				COALESCE(NULLIF(p.total_amount_usd, 0), p.total_amount) as gross_usd,
+				CASE
+					WHEN UPPER(COALESCE(p.currency, '')) = UPPER($2) THEN p.subtotal
+					WHEN COALESCE(p.exchange_rate, 0) > 0 THEN p.subtotal / p.exchange_rate
+					ELSE p.subtotal_usd
+				END as base_event,
+				CASE
+					WHEN UPPER(COALESCE(p.currency, '')) = UPPER($2) THEN p.service_fee
+					WHEN COALESCE(p.exchange_rate, 0) > 0 THEN p.service_fee / p.exchange_rate
+					ELSE p.service_fee_usd
+				END as fee_event,
+				CASE
+					WHEN UPPER(COALESCE(p.currency, '')) = UPPER($2) THEN p.total_amount
+					WHEN COALESCE(p.exchange_rate, 0) > 0 THEN p.total_amount / p.exchange_rate
+					ELSE p.total_amount_usd
+				END as gross_event,
 				'USD' as currency, 
 				p.status, p.created_at,
 				COALESCE((
 					SELECT STRING_AGG(pi.quantity || 'x ' || pi.ticket_name, ', ')
 					FROM purchase_items pi WHERE pi.purchase_id = p.id
-				), 'Boleto General') as ticket_details
+				), 'Boleto General') as ticket_details,
+				COALESCE(NULLIF(p.rp_code, ''), COALESCE(rp.code, '')) as rp_code,
+				COALESCE(rp.name, '') as rp_name
 			FROM purchases p
+			LEFT JOIN event_rps rp ON rp.id = p.rp_id
 			WHERE p.event_id = $1 AND p.status = 'completed'`+timeClause+`
 			ORDER BY p.created_at DESC
-		`, eventID)
+		`, eventID, eventCurrency)
 
 		attendees := make([]AttendeeRecord, 0)
 		totalOrders := 0
@@ -515,9 +719,13 @@ func GetOrganizerEventStatsHandler(db *sql.DB, rdb *redis.Client) http.HandlerFu
 
 				if err := attendeeRows.Scan(
 					&att.OrderID, &att.OrderNumber, &att.CustomerName, &att.CustomerEmail, &att.CustomerPhone,
-					&att.BaseAmountUSD, &att.ServiceFeeUSD, &att.TotalAmountUSD, &rawCurrency, &att.Status, &att.CreatedAt, &att.TicketDetails,
+					&att.BaseAmountUSD, &att.ServiceFeeUSD, &att.TotalAmountUSD,
+					&att.BaseAmountEvent, &att.ServiceFeeEvent, &att.TotalAmountEvent,
+					&rawCurrency, &att.Status, &att.CreatedAt, &att.TicketDetails,
+					&att.RPCode, &att.RPName,
 				); err == nil {
 					att.Currency = "USD"
+					att.EventCurrency = eventCurrency
 
 					// Check if scanned in ticket_scans table
 					var scannedAt time.Time
@@ -539,6 +747,8 @@ func GetOrganizerEventStatsHandler(db *sql.DB, rdb *redis.Client) http.HandlerFu
 			}
 		}
 
+		eventRPsStats, _ := queryRPsWithStats(db, "WHERE rp.event_id = $1", eventID)
+
 		resp := EventStatsResponse{
 			EventID:               eventID,
 			EventName:             eventName,
@@ -550,6 +760,9 @@ func GetOrganizerEventStatsHandler(db *sql.DB, rdb *redis.Client) http.HandlerFu
 			NetRevenueUSD:         netRevenueUSD,
 			TotalServiceFeeUSD:    totalServiceFeeUSD,
 			GrossRevenueUSD:       grossRevenueUSD,
+			NetRevenueEvent:       netRevenueEvent,
+			TotalServiceFeeEvent:  totalServiceFeeEvent,
+			GrossRevenueEvent:     grossRevenueEvent,
 			TotalTicketsCapacity:  totalCapacity,
 			TotalTicketsSold:      totalSold,
 			TotalTicketsRemaining: totalCapacity - totalSold,
@@ -557,6 +770,7 @@ func GetOrganizerEventStatsHandler(db *sql.DB, rdb *redis.Client) http.HandlerFu
 			TotalOrders:           totalOrders,
 			CategoryStats:         categoryStats,
 			Attendees:             attendees,
+			RPsStats:              eventRPsStats,
 			TimeRange:             timeRange,
 		}
 
@@ -616,23 +830,26 @@ func ExportAttendeesCSVHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 		// Query attendees
 		var selectColumn, headerAmount string
 		if strings.EqualFold(strings.TrimSpace(userRole), "administrador") {
-			selectColumn = "COALESCE(NULLIF(total_amount_usd, 0), total_amount)"
+			selectColumn = "COALESCE(NULLIF(p.total_amount_usd, 0), p.total_amount)"
 			headerAmount = "Total Bruto Pagado ($ USD)"
 		} else {
-			selectColumn = "COALESCE(NULLIF(subtotal_usd, 0), subtotal)"
+			selectColumn = "COALESCE(NULLIF(p.subtotal_usd, 0), p.subtotal)"
 			headerAmount = "Monto Neto Recaudado ($ USD)"
 		}
 
 		rows, err := db.Query(fmt.Sprintf(`
-			SELECT id, order_number, customer_name, customer_email, COALESCE(customer_phone, ''), 
-			       %s as amount_usd, status, created_at,
-			       COALESCE(rsvp_status, 'pending') as rsvp_status,
-			       rsvp_at,
-			       COALESCE(rsvp_notes, '') as rsvp_notes,
-			       COALESCE(event_zone, '') as event_zone
-			FROM purchases 
-			WHERE event_id = $1 AND status = 'completed'
-			ORDER BY created_at DESC
+			SELECT p.id, p.order_number, p.customer_name, p.customer_email, COALESCE(p.customer_phone, ''), 
+			       %s as amount_usd, p.status, p.created_at,
+			       COALESCE(p.rsvp_status, 'pending') as rsvp_status,
+			       p.rsvp_at,
+			       COALESCE(p.rsvp_notes, '') as rsvp_notes,
+			       COALESCE(p.event_zone, '') as event_zone,
+			       COALESCE(NULLIF(p.rp_code, ''), COALESCE(rp.code, '')) as rp_code,
+			       COALESCE(rp.name, '') as rp_name
+			FROM purchases p
+			LEFT JOIN event_rps rp ON rp.id = p.rp_id
+			WHERE p.event_id = $1 AND p.status = 'completed'
+			ORDER BY p.created_at DESC
 		`, selectColumn), eventID)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "db query error"})
@@ -654,6 +871,8 @@ func ExportAttendeesCSVHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 			"Teléfono",
 			"Zona",
 			"Detalle de Boletos",
+			"Código RP",
+			"Nombre RP",
 			headerAmount,
 			"Fecha de Emisión",
 			"Confirmación RSVP",
@@ -664,12 +883,12 @@ func ExportAttendeesCSVHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 
 		for rows.Next() {
 			var purID int64
-			var orderNum, custName, custEmail, custPhone, status, rsvpStatus, rsvpNotes, eventZone string
+			var orderNum, custName, custEmail, custPhone, status, rsvpStatus, rsvpNotes, eventZone, rpCode, rpName string
 			var rsvpAt sql.NullTime
 			var amountUSD float64
 			var createdAt time.Time
 
-			if err := rows.Scan(&purID, &orderNum, &custName, &custEmail, &custPhone, &amountUSD, &status, &createdAt, &rsvpStatus, &rsvpAt, &rsvpNotes, &eventZone); err == nil {
+			if err := rows.Scan(&purID, &orderNum, &custName, &custEmail, &custPhone, &amountUSD, &status, &createdAt, &rsvpStatus, &rsvpAt, &rsvpNotes, &eventZone, &rpCode, &rpName); err == nil {
 				// Query ticket items
 				var itemsStr string
 				itemRows, itemErr := db.Query(`
@@ -725,6 +944,8 @@ func ExportAttendeesCSVHandler(db *sql.DB, rdb *redis.Client) http.HandlerFunc {
 					custPhone,
 					eventZone,
 					itemsStr,
+					rpCode,
+					rpName,
 					fmt.Sprintf("$%.2f", amountUSD),
 					createdAt.Format("2006-01-02 15:04:05"),
 					rsvpLabel,
